@@ -1,0 +1,80 @@
+# DPR Request Form
+
+Web-responsive form for Data Principal Rights requests (DPDP Act, 2023).
+Built from *DPR Request Form - Functional Requirements v0.2*, the *CMP DPR API Reference*
+and the *CMP DPR OTP API Developer Guide*.
+
+## How it fits together
+
+```
+Browser (React)  ──/api/*──▶  DPR server (server/index.js)  ──X-API-Key──▶  cmp.intelehealth.org
+                 same origin   holds API keys + OTP session_token           /otp/*  and  /cmp/*
+```
+
+Both APIs require that the API key and `session_token` never reach the browser, and they
+allow no cross-origin calls. So the React app only calls `/api/*` on its own domain, and
+the DPR server makes the real calls. The browser gets an HttpOnly cookie with a random
+session ID. The OTP request ID and session token stay on the server.
+
+## Run locally
+
+```bash
+npm install
+cp server/.env.example server/.env   # then put in the two API keys
+```
+
+Then start the DPR server and the page together:
+
+```bash
+npm run dev:all            # DPR server on :8080 + Vite on :5173 (proxies /api to :8080)
+```
+
+Or run `npm run dev:server` and `npm run dev` in two terminals.
+
+- Website flow (email OTP): `http://localhost:5173/`
+- Mobile app flow (no login): `http://localhost:5173/?source=app`
+
+## Deploy
+
+```bash
+npm run build
+node --env-file=server/.env server/index.js   # serves dist/ and /api on PORT
+```
+
+Put it behind nginx with HTTPS, keep `COOKIE_SECURE=true`, and set `TRUST_PROXY` to the
+number of proxies in front so the client IP is read correctly. Sessions are kept in
+memory, so run one instance (or move sessions to Redis).
+
+## DPR server endpoints (`/api`)
+
+| Endpoint | Calls | Notes |
+|---|---|---|
+| `GET /lookups` | `GET /cmp/lookups` | Cached 5 minutes |
+| `POST /otp/send` | `POST /otp/send` | Starts a new cookie session |
+| `POST /otp/resend` | `POST /otp/resend` | Uses the session's `otp_request_id` |
+| `POST /otp/verify` | `POST /otp/verify` | Keeps `session_token` on the server |
+| `GET /otp/session` | `GET /otp/{id}` | Restores the login step after a refresh |
+| `DELETE /otp/session` | none | "Change email" |
+| `POST /requests` | `POST /otp/session/validate`, then `POST /cmp/requests` | For `WEB`, `verified_email` comes from the validated token, never from the browser |
+
+Errors keep the OTP API's `error_code` (e.g. `OTP_INVALID` with `attempts_left`), so the UI
+shows the messages from the OTP guide's error table.
+
+## request_details format
+
+- Access, grievance, erasure: plain text from D1.
+- Nominate / update: JSON with the keys from section 4.4.2.
+- When Requester is not Self, `requester_details` and `requester_contact` are added as JSON
+  keys (the CMP API has no fields for them). For text rights the text then goes under
+  `"details"`, e.g. `{"details": "...", "requester_details": "...", "requester_contact": "..."}`.
+
+## Structure
+
+- `server/index.js` – DPR server (Express)
+- `src/config.ts` – API settings, launch source
+- `src/lovs.ts` – lookup types, fallback LOVs, which fields each right shows
+- `src/i18n/en.ts` – all labels and messages (for translation)
+- `src/utils/validation.ts` – field rules and `request_details` building
+- `src/utils/errors.ts` – API error code → message
+- `src/api/` – API client
+- `src/pages/` – login/OTP, request form, success
