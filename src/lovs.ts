@@ -24,16 +24,16 @@ export const FALLBACK_LOOKUPS: Lookups = {
 };
 
 export const SELF_CODE = 'SELF';
+export const PATIENT_CODE = 'PATIENT';
+
+export const WITHDRAWAL_RIGHT_CODE = 'WITHDRAWAL_REQUEST';
+export const isWithdrawalRight = (code: string) => code === WITHDRAWAL_RIGHT_CODE;
 
 export type DetailKind = 'TEXT' | 'NOMINATE' | 'UPDATE';
 
 const DETAIL_KIND_BY_RIGHT: Record<string, DetailKind> = {
-  NOMINATE_RIGHT: 'NOMINATE',
-  NOMINATE: 'NOMINATE',
-  NOMINATION: 'NOMINATE',
-  UPDATE_RIGHT: 'UPDATE',
-  UPDATE: 'UPDATE',
-  CORRECTION: 'UPDATE',
+  NOMINATE_REQUEST: 'NOMINATE',
+  CORRECTION_REQUEST: 'UPDATE',
 };
 
 export const detailKindFor = (rightCode: string): DetailKind | null =>

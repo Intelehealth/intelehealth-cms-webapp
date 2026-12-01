@@ -55,6 +55,7 @@ memory, so run one instance (or move sessions to Redis).
 | `POST /otp/verify` | `POST /otp/verify` | Keeps `session_token` on the server |
 | `GET /otp/session` | `GET /otp/{id}` | Restores the login step after a refresh |
 | `DELETE /otp/session` | none | "Change email" |
+| `POST /consents` | CMS `POST /api/v1/client/consent/get_active_consent` (`X-API-Key` + `X-API-Secret` from `CMS_API_KEY` / `CMS_API_SECRET`) | Only when the link is confirmed (website, Self, own verified email); otherwise `{"linked": false}`. Each purpose in `data_point_consents` becomes one consent. 10 calls per 10 min per IP and session |
 | `POST /requests` | `POST /otp/session/validate`, then `POST /cmp/requests` | For `WEB`, `verified_email` comes from the validated token, never from the browser |
 
 Errors keep the OTP API's `error_code` (e.g. `OTP_INVALID` with `attempts_left`), so the UI
@@ -68,6 +69,11 @@ shows the messages from the OTP guide's error table.
   keys (the CMP API has no fields for them). For text rights the text then goes under
   `"details"`, e.g. `{"details": "...", "requester_details": "...", "requester_contact": "..."}`.
 
+- Consent withdrawal (`right_code` `WITHDRAWAL_REQUEST`): compact JSON with `requester_type`,
+  `identifier_type`, `dp_identifier`, `consents` (`consent_id`, `purpose_code`, `from`, `to`;
+  only changed ones), requester info when not Self, and `confirmed_at`. When consents can't be
+  shown, `withdrawal_details` (the user's text) replaces `consents`.
+
 ## Structure
 
 - `server/index.js` – DPR server (Express)
@@ -75,6 +81,7 @@ shows the messages from the OTP guide's error table.
 - `src/lovs.ts` – lookup types, fallback LOVs, which fields each right shows
 - `src/i18n/en.ts` – all labels and messages (for translation)
 - `src/utils/validation.ts` – field rules and `request_details` building
+- `src/utils/withdrawal.ts` – consent withdrawal rules and `request_details`
 - `src/utils/errors.ts` – API error code → message
 - `src/api/` – API client
-- `src/pages/` – login/OTP, request form, success
+- `src/pages/` – login/OTP, tabs, consent withdrawal, other rights form, success

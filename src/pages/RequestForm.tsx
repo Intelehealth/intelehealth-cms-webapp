@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { dprApi } from '../api/dprApi';
 import { Alert } from '../components/Alert';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { SelectField, TextAreaField, TextField } from '../components/FormField';
 import type { LaunchSource } from '../config';
 import { t } from '../i18n';
-import { btn, card, cardTitle } from '../components/ui';
-import { FALLBACK_LOOKUPS, detailKindFor, type Lookups } from '../lovs';
+import { btn } from '../components/ui';
+import { detailKindFor, isWithdrawalRight, type Lookups } from '../lovs';
 import { apiErrorMessage, isSessionError } from '../utils/errors';
 import {
   ALL_DETAIL_FIELDS,
@@ -25,46 +25,15 @@ import {
 const newRequestKey = () =>
   crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
-const bySortOrder = (lookups: Lookups): Lookups => {
-  const sort = <T extends { sort_order?: number; display_value: string }>(items: T[]) =>
-    [...items].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0) || a.display_value.localeCompare(b.display_value));
-  return {
-    requester_types: sort(lookups.requester_types ?? []),
-    right_types: sort(lookups.right_types ?? []),
-    requester_relations: sort(lookups.requester_relations ?? []),
-    nominee_relationships: sort(lookups.nominee_relationships ?? []),
-  };
-};
-
-function useLookups() {
-  const [lookups, setLookups] = useState<Lookups | null>(null);
-  const [usedFallback, setUsedFallback] = useState(false);
-  useEffect(() => {
-    let cancelled = false;
-    dprApi
-      .getLookups()
-      .then((data) => !cancelled && setLookups(bySortOrder(data)))
-      .catch(() => {
-        if (cancelled) return;
-        setLookups(FALLBACK_LOOKUPS);
-        setUsedFallback(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-  return { lookups, usedFallback };
-}
-
 interface Props {
+  lookups: Lookups;
   launchSource: LaunchSource;
   initialFullName?: string;
   onSuccess: (requestRef: string) => void;
   onSessionExpired: (message: string) => void;
 }
 
-export function RequestForm({ launchSource, initialFullName, onSuccess, onSessionExpired }: Props) {
-  const { lookups, usedFallback } = useLookups();
+export function RequestForm({ lookups, launchSource, initialFullName, onSuccess, onSessionExpired }: Props) {
   const [values, setValues] = useState<FormValues>(() => emptyForm(initialFullName));
   const [touched, setTouched] = useState<Partial<Record<FieldKey, boolean>>>({});
   const [submitAttempted, setSubmitAttempted] = useState(false);
@@ -148,27 +117,14 @@ export function RequestForm({ launchSource, initialFullName, onSuccess, onSessio
     }
   }
 
-  if (!lookups) {
-    return (
-      <section className={card} aria-busy="true">
-        <p className="text-muted">{t.loading}</p>
-      </section>
-    );
-  }
-
+  const rightTypes = useMemo(() => lookups.right_types.filter((r) => !isWithdrawalRight(r.code)), [lookups]);
   const right = values.right;
   const detailKind = detailKindFor(right);
-  const rightLabel = lookups.right_types.find((r) => r.code === right)?.display_value ?? right;
+  const rightLabel = rightTypes.find((r) => r.code === right)?.display_value ?? right;
   const showRequesterInfo = needsRequesterInfo(values.requester);
 
   return (
-    <section className={card} aria-labelledby="form-title">
-      <h2 id="form-title" className={cardTitle}>
-        {t.form.title}
-      </h2>
-
-      {usedFallback && <Alert variant="info">{t.lookupsFallback}</Alert>}
-
+    <>
       <form onSubmit={handleSubmit} noValidate>
         <fieldset disabled={submitting} className="m-0 min-w-0 border-0 p-0">
           <TextField
@@ -191,7 +147,7 @@ export function RequestForm({ launchSource, initialFullName, onSuccess, onSessio
             id="right"
             label={t.form.right}
             value={right}
-            options={lookups.right_types}
+            options={rightTypes}
             onChange={handleRightChange}
             onBlur={blur('right')}
             error={errorFor('right')}
@@ -274,6 +230,6 @@ export function RequestForm({ launchSource, initialFullName, onSuccess, onSessio
         onConfirm={() => pendingRight !== null && applyRight(pendingRight)}
         onCancel={() => setPendingRight(null)}
       />
-    </section>
+    </>
   );
 }

@@ -45,6 +45,39 @@ export const en = {
     charCount: (count: number, max: number) => `${count}/${max}`,
   },
 
+  tabs: {
+    label: 'Request type',
+    withdrawal: 'Consent Withdrawal',
+    otherRights: 'Other Data Principal Rights',
+  },
+
+  cw: {
+    dpIdentifier: 'DP Identifier',
+    dpIdentifierPatient: 'DP Identifier (OpenMRS ID)',
+    dpIdentifierEmail: 'DP Identifier (Email ID)',
+    viewConsents: 'View Consents',
+    consentsTitle: 'Your consents',
+    tryAgain: 'Try again',
+    withdrawalDetails: 'Withdrawal details',
+    status: {
+      ACTIVE: 'Active',
+      WITHDRAWN: 'Withdrawn',
+      EXPIRED: 'Expired',
+      NOT_GIVEN: 'Not given',
+      REQUESTED: 'Withdrawal requested',
+    } as Record<string, string>,
+    toggleLabel: (purpose: string) => `Withdraw consent for ${purpose}`,
+    marked: 'Marked for withdrawal',
+    description: 'Purpose',
+    dataCategories: 'Personal data covered',
+    consentedAt: 'Consent given',
+    noticeVersion: 'Notice version',
+    withdrawnAt: 'Date withdrawn',
+    changes: (n: number) => (n === 1 ? '1 change selected' : `${n} changes selected`),
+    confirm: 'Confirm withdrawal',
+    withdrawnList: 'Consents withdrawn:',
+  },
+
   loading: 'Loading…',
   lookupsFallback: 'Could not load the latest lists. Showing default values.',
   verifyAgain: 'Verify email again',
@@ -68,11 +101,11 @@ export const en = {
       VENDOR: 'Vendor',
     } as Record<string, string>,
     right: {
-      ACCESS_RIGHT: 'Right to Access Information',
-      UPDATE_RIGHT: 'Right to Correction/Update',
-      ERASURE_RIGHT: 'Right to PD Erasure',
-      NOMINATE_RIGHT: 'Right to Nominate',
-      GRIEVANCE_REDRESSAL: 'Right to raise Grievance Request',
+      DATA_ACCESS_REQUEST: 'Right to Access Information',
+      CORRECTION_REQUEST: 'Right to Correction/Update',
+      ERASURE_REQUEST: 'Right to PD Erasure',
+      NOMINATE_REQUEST: 'Right to Nominate',
+      COMPLAINT_REQUEST: 'Right to raise Grievance Request',
     } as Record<string, string>,
     requester: {
       SELF: 'Self',
@@ -121,6 +154,16 @@ export const en = {
     detailsTooLong: 'The request details are too long. Please shorten your text.',
     serverUnreachable: 'Unable to reach the server',
     somethingWrong: 'Something went wrong',
+    invalidOpenMrsId: 'Please enter a valid OpenMRS ID.',
+    loadingConsents: 'Fetching your consents...',
+    noConsents: 'We found no consents for this ID.',
+    consentsError: "We couldn't load your consents right now. Please try again after some time.",
+    notLinked:
+      "We can't show consents for this ID online. Tell us below which consents you want to withdraw, and our Data Protection Officer will verify and process your request.",
+    tooManyConsents: 'Too many consents selected in one request. Please submit up to 15 at a time.',
+    withdrawConfirm: 'You are withdrawing consent for:',
+    continueQuestion: 'Do you want to continue?',
+    consentsReset: 'Changing this will clear the consents shown and your selections. Do you want to continue?',
   },
 };
 

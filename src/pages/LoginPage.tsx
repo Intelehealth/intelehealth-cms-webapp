@@ -11,6 +11,7 @@ import { isValidEmail } from '../utils/validation';
 
 export interface VerifiedSession {
   fullName: string;
+  email: string;
 }
 
 interface Props {
@@ -71,7 +72,7 @@ export function LoginPage({ onVerified, initialError = '' }: Props) {
       .then((session) => {
         if (cancelled) return;
         if (session.state === 'VERIFIED') {
-          onVerified({ fullName: session.full_name });
+          onVerified({ fullName: session.full_name, email: session.email });
         } else if (session.state === 'OTP') {
           setFullName(session.full_name);
           setTimers(toTimers(session));
@@ -138,7 +139,7 @@ export function LoginPage({ onVerified, initialError = '' }: Props) {
     setError('');
     try {
       const res = await dprApi.verifyOtp(otp);
-      onVerified({ fullName: res.full_name || fullName.trim() });
+      onVerified({ fullName: res.full_name || fullName.trim(), email: res.email });
     } catch (err) {
       setError(apiErrorMessage(err));
       if (err instanceof ApiError && err.code === 'OTP_REQUEST_NOT_FOUND') setTimers(null);

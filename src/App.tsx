@@ -4,7 +4,8 @@ import logoBg from './assets/logo/logo-bg.svg';
 import { getLaunchSource } from './config';
 import { t } from './i18n';
 import { LoginPage, type VerifiedSession } from './pages/LoginPage';
-import { RequestForm } from './pages/RequestForm';
+import type { WithdrawalSummary } from './pages/ConsentWithdrawalForm';
+import { RequestTabs } from './pages/RequestTabs';
 import { SuccessPage } from './pages/SuccessPage';
 
 const launchSource = getLaunchSource();
@@ -12,13 +13,21 @@ const launchSource = getLaunchSource();
 type Stage =
   | { name: 'login'; error?: string }
   | { name: 'form'; session?: VerifiedSession }
-  | { name: 'success'; requestRef: string };
+  | { name: 'success'; requestRef: string; withdrawal?: WithdrawalSummary };
 
 const startStage = (): Stage => (launchSource === 'APP' ? { name: 'form' } : { name: 'login' });
 
 export default function App() {
   const [stage, setStage] = useState<Stage>(startStage);
+  const [requestedIds, setRequestedIds] = useState<ReadonlySet<string>>(() => new Set());
   const handleVerified = useCallback((session: VerifiedSession) => setStage({ name: 'form', session }), []);
+
+  function handleSuccess(requestRef: string, withdrawal?: WithdrawalSummary) {
+    if (withdrawal?.consentIds.length) {
+      setRequestedIds((prev) => new Set([...prev, ...withdrawal.consentIds]));
+    }
+    setStage({ name: 'success', requestRef, withdrawal });
+  }
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -36,15 +45,17 @@ export default function App() {
           <LoginPage onVerified={handleVerified} initialError={stage.error} />
         )}
         {stage.name === 'form' && (
-          <RequestForm
+          <RequestTabs
             launchSource={launchSource}
             initialFullName={stage.session?.fullName}
-            onSuccess={(requestRef) => setStage({ name: 'success', requestRef })}
+            verifiedEmail={stage.session?.email}
+            requestedIds={requestedIds}
+            onSuccess={handleSuccess}
             onSessionExpired={(error) => setStage({ name: 'login', error })}
           />
         )}
         {stage.name === 'success' && (
-          <SuccessPage requestId={stage.requestRef} onDone={() => setStage(startStage())} />
+          <SuccessPage requestId={stage.requestRef} withdrawal={stage.withdrawal} onDone={() => setStage(startStage())} />
         )}
       </main>
     </div>

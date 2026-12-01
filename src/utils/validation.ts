@@ -4,7 +4,7 @@ import { t } from '../i18n';
 import { SELF_CODE, detailKindFor } from '../lovs';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const NAME_RE = /^[\p{L}\p{M} .'’-]+$/u;
+export const NAME_RE = /^[\p{L}\p{M} .'’-]+$/u;
 const MOBILE_RE = /^(?:\+91|91|0)?([6-9]\d{9})$/;
 
 export const isValidEmail = (value: string) => value.length <= 254 && EMAIL_RE.test(value.trim());

@@ -1,13 +1,15 @@
 import { useEffect, useRef } from 'react';
 import { t } from '../i18n';
 import { btn, card, cardTitle } from '../components/ui';
+import type { WithdrawalSummary } from './ConsentWithdrawalForm';
 
 interface Props {
   requestId: string;
+  withdrawal?: WithdrawalSummary;
   onDone: () => void;
 }
 
-export function SuccessPage({ requestId, onDone }: Props) {
+export function SuccessPage({ requestId, withdrawal, onDone }: Props) {
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -25,6 +27,16 @@ export function SuccessPage({ requestId, onDone }: Props) {
       <p role="status" className="mb-5 text-lg [overflow-wrap:anywhere]">
         {t.msg.submitSuccess(requestId)}
       </p>
+      {withdrawal && withdrawal.withdrawn.length > 0 && (
+        <div className="mx-auto mb-5 max-w-md text-left">
+          <p className="mb-1 font-medium">{t.cw.withdrawnList}</p>
+          <ul className="list-disc pl-5">
+            {withdrawal.withdrawn.map((name, i) => (
+              <li key={i}>{name}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       <button type="button" className={btn.secondary} onClick={onDone}>
         {t.success.another}
       </button>

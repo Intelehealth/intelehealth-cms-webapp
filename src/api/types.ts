@@ -66,3 +66,27 @@ export interface CreateRequestResponse {
   request_id: number;
   request_ref: string;
 }
+
+export type ConsentStatus = 'ACTIVE' | 'WITHDRAWN' | 'EXPIRED' | 'NOT_GIVEN';
+
+export interface Consent {
+  consent_id: string;
+  purpose_code: string;
+  purpose_name: string;
+  purpose_description: string | null;
+  data_categories: string[] | string | null;
+  consented_at: string | null;
+  channel: string | null;
+  notice_version: string | null;
+  status: ConsentStatus;
+  withdrawn_at: string | null;
+}
+
+export interface GetConsentsRequest {
+  source: LaunchSource;
+  identifier: string;
+  requester_type_code: string;
+  relation_code: string;
+}
+
+export type GetConsentsResponse = { linked: false } | { linked: true; consents: Consent[] };

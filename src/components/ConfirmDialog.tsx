@@ -1,16 +1,18 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { t } from '../i18n';
 import { btn } from './ui';
 
 interface Props {
   open: boolean;
-  message: string;
+  message: ReactNode;
+  confirmLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }
 
-export function ConfirmDialog({ open, message, onConfirm, onCancel }: Props) {
+export function ConfirmDialog({ open, message, confirmLabel, onConfirm, onCancel }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
+  const messageId = useId();
 
   useEffect(() => {
     const dialog = ref.current;
@@ -23,21 +25,21 @@ export function ConfirmDialog({ open, message, onConfirm, onCancel }: Props) {
     <dialog
       ref={ref}
       className="m-auto w-[min(420px,calc(100vw-32px))] rounded-lg p-5 shadow-xl backdrop:bg-black/45"
-      aria-labelledby="confirm-message"
+      aria-labelledby={messageId}
       onCancel={(e) => {
         e.preventDefault();
         onCancel();
       }}
     >
-      <p id="confirm-message" className="mb-5">
+      <div id={messageId} className="mb-5">
         {message}
-      </p>
+      </div>
       <div className="flex justify-end gap-3">
         <button type="button" className={btn.secondary} onClick={onCancel}>
           {t.dialog.cancel}
         </button>
         <button type="button" className={btn.primary} onClick={onConfirm} autoFocus>
-          {t.dialog.continue}
+          {confirmLabel ?? t.dialog.continue}
         </button>
       </div>
     </dialog>

@@ -14,6 +14,11 @@ const {
   TRUST_PROXY = '1',
   UPSTREAM_TIMEOUT_MS = '20000',
   SUBMITS_PER_IP_PER_HOUR = '10',
+  CMS_API_BASE = 'https://cmp.intelehealth.org',
+  CMS_API_KEY,
+  CMS_API_SECRET,
+  CONSENTS_TIMEOUT_MS = '10000',
+  CONSENT_LOOKUPS_PER_10_MIN = '10',
 } = process.env;
 
 if (!CMP_API_KEY || !OTP_API_KEY) {
@@ -25,17 +30,20 @@ const SESSION_COOKIE = 'dpr_sid';
 const SESSION_TTL_MS = 60 * 60 * 1000;
 const LOOKUPS_TTL_MS = 5 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
+const TEN_MIN_MS = 10 * 60 * 1000;
+const SELF_CODE = 'SELF';
+const PATIENT_CODE = 'PATIENT';
 
-async function upstream(base, apiKey, method, urlPath, body) {
+async function upstream(base, authHeaders, method, urlPath, body, timeoutMs = Number(UPSTREAM_TIMEOUT_MS)) {
   try {
     const res = await fetch(base + urlPath, {
       method,
       headers: {
-        'X-API-Key': apiKey,
+        ...authHeaders,
         ...(body ? { 'Content-Type': 'application/json' } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(Number(UPSTREAM_TIMEOUT_MS)),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     const data = await res.json().catch(() => null);
     return { status: res.status, data };
@@ -45,8 +53,17 @@ async function upstream(base, apiKey, method, urlPath, body) {
   }
 }
 
-const otpApi = (method, urlPath, body) => upstream(OTP_API_BASE, OTP_API_KEY, method, urlPath, body);
-const cmpApi = (method, urlPath, body) => upstream(CMP_API_BASE, CMP_API_KEY, method, urlPath, body);
+const otpApi = (method, urlPath, body) => upstream(OTP_API_BASE, { 'X-API-Key': OTP_API_KEY }, method, urlPath, body);
+const cmpApi = (method, urlPath, body) => upstream(CMP_API_BASE, { 'X-API-Key': CMP_API_KEY }, method, urlPath, body);
+const cmsApi = (urlPath, body) =>
+  upstream(
+    CMS_API_BASE,
+    { 'X-API-Key': CMS_API_KEY, 'X-API-Secret': CMS_API_SECRET },
+    'POST',
+    urlPath,
+    body,
+    Number(CONSENTS_TIMEOUT_MS),
+  );
 
 function relayError(res, { status, data }, label) {
   if (status === 401) {
@@ -111,6 +128,7 @@ const hasLiveToken = (s) => !!s.sessionToken && (s.tokenExpiresAt ?? 0) > Date.n
 let lookupsCache = { data: null, expiresAt: 0 };
 const createdByKey = new Map();
 const submitsByIp = new Map();
+const consentLookups = new Map();
 
 function overSubmitLimit(ip) {
   const now = Date.now();
@@ -119,11 +137,21 @@ function overSubmitLimit(ip) {
   return recent.length >= Number(SUBMITS_PER_IP_PER_HOUR);
 }
 
+function takeConsentLookupSlot(keys) {
+  const now = Date.now();
+  const max = Number(CONSENT_LOOKUPS_PER_10_MIN);
+  const recent = keys.map((key) => (consentLookups.get(key) ?? []).filter((t) => now - t < TEN_MIN_MS));
+  if (recent.some((times) => times.length >= max)) return false;
+  keys.forEach((key, i) => consentLookups.set(key, [...recent[i], now]));
+  return true;
+}
+
 setInterval(() => {
   const now = Date.now();
   for (const [sid, s] of sessions) if (s.expiresAt < now) sessions.delete(sid);
   for (const [key, v] of createdByKey) if (v.expiresAt < now) createdByKey.delete(key);
   for (const [ip, times] of submitsByIp) if (!times.some((t) => now - t < HOUR_MS)) submitsByIp.delete(ip);
+  for (const [key, times] of consentLookups) if (!times.some((t) => now - t < TEN_MIN_MS)) consentLookups.delete(key);
 }, 5 * 60 * 1000).unref();
 
 const app = express();
@@ -137,6 +165,38 @@ app.use('/api', (_req, res, next) => {
 
 const clientIp = (req) => (req.ip ?? '').replace(/^::ffff:/, '').slice(0, 45) || undefined;
 const str = (v) => (typeof v === 'string' ? v.trim() : '');
+const hashId = (v) => crypto.createHash('sha256').update(v.toLowerCase()).digest('hex').slice(0, 16);
+
+const optStr = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+
+const purposeName = (code) => {
+  const words = code.replace(/^purpose_/i, '').replace(/_/g, ' ').trim().toLowerCase();
+  return words ? words[0].toUpperCase() + words.slice(1) : code;
+};
+
+function toConsents(data) {
+  const records = Array.isArray(data?.active_records) ? data.active_records : data ? [data] : [];
+  return records.flatMap((record) =>
+    (Array.isArray(record?.data_point_consents) ? record.data_point_consents : [])
+      .filter((p) => str(p?.data_point_id))
+      .map((p) => {
+        const granted = p.consent_granted === true;
+        const updatedAt = optStr(p.timestamp_updated);
+        return {
+          consent_id: str(record.id),
+          purpose_code: str(p.data_point_id),
+          purpose_name: optStr(p.purpose_agreed_to) ?? purposeName(str(p.data_point_id)),
+          purpose_description: null,
+          data_categories: null,
+          consented_at: granted ? updatedAt : null,
+          channel: optStr(record.consent_mechanism),
+          notice_version: optStr(record.policy_version) ?? optStr(record.policy_id),
+          status: granted ? 'ACTIVE' : 'NOT_GIVEN',
+          withdrawn_at: null,
+        };
+      }),
+  );
+}
 
 app.get('/api/lookups', async (_req, res) => {
   if (lookupsCache.data && lookupsCache.expiresAt > Date.now()) return res.json(lookupsCache.data);
@@ -216,6 +276,52 @@ app.get('/api/otp/session', async (req, res) => {
 app.delete('/api/otp/session', (req, res) => {
   endSession(req, res);
   res.status(204).end();
+});
+
+app.post('/api/consents', async (req, res) => {
+  const b = req.body ?? {};
+  const source = b.source === 'APP' ? 'APP' : b.source === 'WEB' ? 'WEB' : null;
+  const identifier = str(b.identifier);
+  const requesterType = str(b.requester_type_code);
+  const relation = str(b.relation_code);
+  if (!source || !identifier || identifier.length > 254 || !requesterType || !relation) {
+    return res.status(400).json({ error_code: 'VALIDATION_ERROR', detail: 'Invalid request' });
+  }
+
+  const current = getSession(req);
+  if (source === 'WEB' && !(current && (hasLiveToken(current.session) || current.session.verifiedEmail))) {
+    return res.status(401).json({ error_code: 'SESSION_INVALID', detail: 'Email not verified' });
+  }
+
+  const ip = clientIp(req) ?? 'unknown';
+  if (!takeConsentLookupSlot([`ip:${ip}`, ...(current ? [`sid:${current.sid}`] : [])])) {
+    return res.status(429).json({ error_code: 'RATE_LIMITED', detail: 'Too many requests' });
+  }
+
+  let linked = false;
+  const identifierType = requesterType === PATIENT_CODE ? 'OPENMRS_ID' : 'EMAIL';
+  if (source === 'WEB') {
+    const email = current.session.verifiedEmail ?? current.session.email ?? '';
+    linked =
+      relation === SELF_CODE &&
+      identifierType === 'EMAIL' &&
+      !!email &&
+      identifier.toLowerCase() === email.toLowerCase();
+  }
+
+  console.log(
+    `[audit] consents source=${source} id=${hashId(identifier)} linked=${linked ? 'yes' : 'no'} at=${new Date().toISOString()}`,
+  );
+  if (!linked) return res.json({ linked: false });
+
+  if (!CMS_API_KEY || !CMS_API_SECRET) {
+    console.error('[consents] CMS_API_KEY and CMS_API_SECRET are not set; check server/.env');
+    return res.status(502).json({ error_code: 'CONFIG_ERROR', detail: 'Service is not available' });
+  }
+  const result = await cmsApi('/api/v1/client/consent/get_active_consent', { user_id: identifier });
+  if (result.status === 404) return res.json({ linked: true, consents: [] });
+  if (result.status !== 200) return relayError(res, result, 'consents');
+  res.json({ linked: true, consents: toConsents(result.data) });
 });
 
 app.post('/api/requests', async (req, res) => {
