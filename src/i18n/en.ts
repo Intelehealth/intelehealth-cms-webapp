@@ -25,7 +25,18 @@ export const en = {
     title: 'Request details',
     fullName: 'Full Name',
     identifier: 'Identifier',
+    identifierHint: {
+      selectType: 'Select Type of Requester first to see which ID to enter.',
+      selectApp: 'Select the application you used to see which ID to enter.',
+      // first 3 letters of the app name (any case) -> hint for patients of that app
+      byAppPrefix: {
+        p2p: 'Enter Patient Openmrs-id in Identifier',
+        d2p: 'Enter Patient Mobile in Identifier',
+      } as Record<string, string>,
+      other: 'Enter Email Id in Identifier',
+    },
     requesterType: 'Type of Requester',
+    app: 'Application used',
     right: 'Right Requested',
     requestDetailsSection: 'Request Details',
     d1: 'Request Details',
@@ -156,6 +167,8 @@ export const en = {
     somethingWrong: 'Something went wrong',
     invalidOpenMrsId: 'Please enter a valid OpenMRS ID.',
     loadingConsents: 'Fetching your consents...',
+    loadingApps: 'Loading applications…',
+    appsError: "We couldn't load the applications. Please try again.",
     noConsents: 'We found no consents for this ID.',
     consentsError: "We couldn't load your consents right now. Please try again after some time.",
     notLinked:

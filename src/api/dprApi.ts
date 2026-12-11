@@ -1,5 +1,5 @@
 import { API_BASE_URL, API_TIMEOUT_MS, CONSENTS_TIMEOUT_MS } from '../config';
-import type { Lookups } from '../lovs';
+import type { Lookups, LovItem } from '../lovs';
 import {
   ApiError,
   type CreateRequestPayload,
@@ -35,6 +35,7 @@ async function request<T>(method: string, path: string, body?: unknown, timeoutM
 
 export const dprApi = {
   getLookups: () => request<Lookups>('GET', '/lookups'),
+  getApps: () => request<LovItem[]>('GET', '/apps'),
   sendOtp: (body: SendOtpRequest) => request<OtpState>('POST', '/otp/send', body),
   resendOtp: () => request<OtpState>('POST', '/otp/resend', {}),
   verifyOtp: (otp: string) => request<VerifyOtpResponse>('POST', '/otp/verify', { otp }),

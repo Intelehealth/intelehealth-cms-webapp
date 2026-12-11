@@ -1,7 +1,7 @@
 import type { CreateRequestPayload } from '../api/types';
 import { REQUEST_DETAILS_MAX, type LaunchSource } from '../config';
 import { t } from '../i18n';
-import { SELF_CODE, detailKindFor } from '../lovs';
+import { PATIENT_CODE, SELF_CODE, detailKindFor } from '../lovs';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 export const NAME_RE = /^[\p{L}\p{M} .'’-]+$/u;
@@ -18,6 +18,7 @@ export interface FormValues {
   fullName: string;
   identifier: string;
   requesterType: string;
+  app: string;
   right: string;
   requester: string;
   requesterDetails: string;
@@ -39,6 +40,7 @@ export const emptyForm = (fullName = ''): FormValues => ({
   fullName,
   identifier: '',
   requesterType: '',
+  app: '',
   right: '',
   requester: '',
   requesterDetails: '',
@@ -70,11 +72,22 @@ export const ALL_DETAIL_FIELDS: FieldKey[] = ['d1', 'n1', 'n2', 'n3', 'c1', 'c2'
 
 export const needsRequesterInfo = (requester: string) => requester !== '' && requester !== SELF_CODE;
 
+export const needsApp = (requesterType: string) => requesterType === PATIENT_CODE;
+
+export function identifierHint(requesterType: string, appId: string, appName: string): string | undefined {
+  const hints = t.form.identifierHint;
+  if (!requesterType) return hints.selectType;
+  if (!needsApp(requesterType)) return hints.other;
+  if (!appId) return hints.selectApp;
+  return hints.byAppPrefix[appName.trim().slice(0, 3).toLowerCase()];
+}
+
 export function visibleFields(values: FormValues): FieldKey[] {
   return [
     'fullName',
-    'identifier',
     'requesterType',
+    ...(needsApp(values.requesterType) ? (['app'] as const) : []),
+    'identifier',
     'right',
     ...detailFieldsFor(values.right),
     'requester',
@@ -134,7 +147,8 @@ export function validateForm(values: FormValues): FormErrors {
   return errors;
 }
 
-export function buildRequestDetails(values: FormValues): string {
+export function buildRequestDetails(values: FormValues, appName = ''): string {
+  const appInfo = needsApp(values.requesterType) ? { app_id: values.app, app_name: appName } : null;
   const requesterInfo = needsRequesterInfo(values.requester)
     ? {
         requester_details: values.requesterDetails.trim(),
@@ -151,6 +165,7 @@ export function buildRequestDetails(values: FormValues): string {
         relationship: values.n2,
         nominee_contact: mobile ?? contact,
         contact_type: mobile ? 'MOBILE' : 'EMAIL',
+        ...appInfo,
         ...requesterInfo,
       });
     }
@@ -160,22 +175,24 @@ export function buildRequestDetails(values: FormValues): string {
         existing_value: values.c2.trim(),
         requested_value: values.c3.trim(),
         reason: values.c4.trim(),
+        ...appInfo,
         ...requesterInfo,
       });
     default:
-      return requesterInfo
-        ? JSON.stringify({ details: values.d1.trim(), ...requesterInfo })
+      return requesterInfo || appInfo
+        ? JSON.stringify({ details: values.d1.trim(), ...appInfo, ...requesterInfo })
         : values.d1.trim();
   }
 }
 
-export const isRequestDetailsTooLong = (values: FormValues) =>
-  buildRequestDetails(values).length > REQUEST_DETAILS_MAX;
+export const isRequestDetailsTooLong = (values: FormValues, appName = '') =>
+  buildRequestDetails(values, appName).length > REQUEST_DETAILS_MAX;
 
 export function buildPayload(
   values: FormValues,
   source: LaunchSource,
   idempotencyKey: string,
+  appName = '',
 ): CreateRequestPayload {
   return {
     idempotency_key: idempotencyKey,
@@ -183,7 +200,7 @@ export function buildPayload(
     identifier: values.identifier.trim(),
     requester_type_code: values.requesterType,
     right_code: values.right,
-    request_details: buildRequestDetails(values),
+    request_details: buildRequestDetails(values, appName),
     relation_code: values.requester,
     source,
   };

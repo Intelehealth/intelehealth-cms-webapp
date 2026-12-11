@@ -5,15 +5,15 @@ import { getLaunchSource } from './config';
 import { t } from './i18n';
 import { LoginPage, type VerifiedSession } from './pages/LoginPage';
 import type { WithdrawalSummary } from './pages/ConsentWithdrawalForm';
-import { RequestTabs } from './pages/RequestTabs';
+import { RequestTabs, type TabId } from './pages/RequestTabs';
 import { SuccessPage } from './pages/SuccessPage';
 
 const launchSource = getLaunchSource();
 
 type Stage =
   | { name: 'login'; error?: string }
-  | { name: 'form'; session?: VerifiedSession }
-  | { name: 'success'; requestRef: string; withdrawal?: WithdrawalSummary };
+  | { name: 'form'; session?: VerifiedSession; tab?: TabId }
+  | { name: 'success'; requestRef: string; withdrawal?: WithdrawalSummary; session?: VerifiedSession };
 
 const startStage = (): Stage => (launchSource === 'APP' ? { name: 'form' } : { name: 'login' });
 
@@ -26,7 +26,12 @@ export default function App() {
     if (withdrawal?.consentIds.length) {
       setRequestedIds((prev) => new Set([...prev, ...withdrawal.consentIds]));
     }
-    setStage({ name: 'success', requestRef, withdrawal });
+    setStage((prev) => ({
+      name: 'success',
+      requestRef,
+      withdrawal,
+      session: prev.name === 'form' ? prev.session : undefined,
+    }));
   }
 
   return (
@@ -47,6 +52,7 @@ export default function App() {
         {stage.name === 'form' && (
           <RequestTabs
             launchSource={launchSource}
+            initialTab={stage.tab}
             initialFullName={stage.session?.fullName}
             verifiedEmail={stage.session?.email}
             requestedIds={requestedIds}
@@ -55,7 +61,13 @@ export default function App() {
           />
         )}
         {stage.name === 'success' && (
-          <SuccessPage requestId={stage.requestRef} withdrawal={stage.withdrawal} onDone={() => setStage(startStage())} />
+          <SuccessPage
+            requestId={stage.requestRef}
+            withdrawal={stage.withdrawal}
+            onDone={() =>
+              setStage({ name: 'form', session: stage.session, tab: stage.withdrawal ? 'withdrawal' : 'otherRights' })
+            }
+          />
         )}
       </main>
     </div>

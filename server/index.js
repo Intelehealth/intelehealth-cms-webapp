@@ -19,6 +19,9 @@ const {
   CMS_API_SECRET,
   CONSENTS_TIMEOUT_MS = '10000',
   CONSENT_LOOKUPS_PER_10_MIN = '10',
+  CMS_OPERATOR_EMAIL,
+  CMS_OPERATOR_PASSWORD,
+  BASE_PATH = '/dprfrm',
 } = process.env;
 
 if (!CMP_API_KEY || !OTP_API_KEY) {
@@ -26,9 +29,11 @@ if (!CMP_API_KEY || !OTP_API_KEY) {
   process.exit(1);
 }
 
+const BASE = BASE_PATH.replace(/\/+$/, '');
 const SESSION_COOKIE = 'dpr_sid';
 const SESSION_TTL_MS = 60 * 60 * 1000;
 const LOOKUPS_TTL_MS = 5 * 60 * 1000;
+const APPS_TTL_MS = 5 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 const TEN_MIN_MS = 10 * 60 * 1000;
 const SELF_CODE = 'SELF';
@@ -64,6 +69,8 @@ const cmsApi = (urlPath, body) =>
     body,
     Number(CONSENTS_TIMEOUT_MS),
   );
+const cmsAdminApi = (urlPath, body, token) =>
+  upstream(CMS_API_BASE, token ? { Authorization: `Bearer ${token}` } : {}, 'POST', urlPath, body);
 
 function relayError(res, { status, data }, label) {
   if (status === 401) {
@@ -112,7 +119,7 @@ function startSession(res, data) {
     httpOnly: true,
     secure: COOKIE_SECURE === 'true',
     sameSite: 'strict',
-    path: '/api',
+    path: `${BASE}/api`,
     maxAge: SESSION_TTL_MS,
   });
 }
@@ -120,12 +127,13 @@ function startSession(res, data) {
 function endSession(req, res) {
   const sid = readCookie(req, SESSION_COOKIE);
   if (sid) sessions.delete(sid);
-  res.clearCookie(SESSION_COOKIE, { path: '/api' });
+  res.clearCookie(SESSION_COOKIE, { path: `${BASE}/api` });
 }
 
 const hasLiveToken = (s) => !!s.sessionToken && (s.tokenExpiresAt ?? 0) > Date.now();
 
 let lookupsCache = { data: null, expiresAt: 0 };
+let appsCache = { data: null, expiresAt: 0 };
 const createdByKey = new Map();
 const submitsByIp = new Map();
 const consentLookups = new Map();
@@ -157,6 +165,13 @@ setInterval(() => {
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', Number.isNaN(Number(TRUST_PROXY)) ? TRUST_PROXY : Number(TRUST_PROXY));
+// The app lives under BASE_PATH (e.g. /dprfrm); strip it so routes work with or without nginx removing it
+app.use((req, _res, next) => {
+  if (BASE && (req.url === BASE || req.url.startsWith(`${BASE}/`) || req.url.startsWith(`${BASE}?`))) {
+    req.url = req.url.slice(BASE.length) || '/';
+  }
+  next();
+});
 app.use('/api', express.json({ limit: '16kb' }));
 app.use('/api', (_req, res, next) => {
   res.set('Cache-Control', 'no-store');
@@ -204,6 +219,40 @@ app.get('/api/lookups', async (_req, res) => {
   if (result.status !== 200) return relayError(res, result, 'lookups');
   lookupsCache = { data: result.data, expiresAt: Date.now() + LOOKUPS_TTL_MS };
   res.json(result.data);
+});
+
+app.get('/api/apps', async (_req, res) => {
+  if (appsCache.data && appsCache.expiresAt > Date.now()) return res.json(appsCache.data);
+  if (!CMS_OPERATOR_EMAIL || !CMS_OPERATOR_PASSWORD) {
+    console.error('[apps] CMS_OPERATOR_EMAIL and CMS_OPERATOR_PASSWORD are not set; check server/.env');
+    return res.status(502).json({ error_code: 'CONFIG_ERROR', detail: 'Service is not available' });
+  }
+
+  const login = await cmsAdminApi('/api/v1/admin/operator', {
+    _func: 'login',
+    identifier: CMS_OPERATOR_EMAIL,
+    password: CMS_OPERATOR_PASSWORD,
+  });
+  const { success, token, fiduciary_id, mfa_required } = login.data ?? {};
+  if (login.status === 200 && (success !== true || !token || mfa_required)) {
+    console.error('[apps] CMS operator login failed; check CMS_OPERATOR_EMAIL / CMS_OPERATOR_PASSWORD');
+    return res.status(502).json({ error_code: 'CONFIG_ERROR', detail: 'Service is not available' });
+  }
+  if (login.status !== 200) return relayError(res, login, 'apps/login');
+
+  const result = await cmsAdminApi(
+    '/api/v1/admin/app',
+    { _func: 'list_apps', fiduciary_id, search: '', status: 'ACTIVE', page: 1, limit: 100 },
+    token,
+  );
+  if (result.status !== 200 || !Array.isArray(result.data)) return relayError(res, result, 'apps/list');
+
+  const apps = result.data
+    .filter((a) => a?.status === 'ACTIVE' && str(a.app_id) && str(a.name))
+    .map((a) => ({ code: str(a.app_id), display_value: str(a.name) }))
+    .sort((a, b) => a.display_value.localeCompare(b.display_value));
+  appsCache = { data: apps, expiresAt: Date.now() + APPS_TTL_MS };
+  res.json(apps);
 });
 
 app.post('/api/otp/send', async (req, res) => {
@@ -375,7 +424,6 @@ app.post('/api/requests', async (req, res) => {
 
   const body = { request_id: result.data.request_id, request_ref: result.data.request_ref };
   createdByKey.set(idempotencyKey, { body, expiresAt: Date.now() + 24 * HOUR_MS });
-  if (source === 'WEB') endSession(req, res);
   res.status(201).json(body);
 });
 

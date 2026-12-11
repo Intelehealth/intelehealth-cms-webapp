@@ -6,6 +6,7 @@ import { SelectField, TextAreaField, TextField } from '../components/FormField';
 import type { LaunchSource } from '../config';
 import { t } from '../i18n';
 import { btn } from '../components/ui';
+import { useApps } from '../hooks/useApps';
 import { detailKindFor, isWithdrawalRight, type Lookups } from '../lovs';
 import { apiErrorMessage, isSessionError } from '../utils/errors';
 import {
@@ -14,7 +15,9 @@ import {
   buildPayload,
   detailFieldsFor,
   emptyForm,
+  identifierHint,
   isRequestDetailsTooLong,
+  needsApp,
   needsRequesterInfo,
   validateForm,
   visibleFields,
@@ -43,11 +46,20 @@ export function RequestForm({ lookups, launchSource, initialFullName, onSuccess,
   const inFlight = useRef(false);
   const idempotencyKey = useRef(newRequestKey());
 
+  const showApp = needsApp(values.requesterType);
+  const { apps, failed: appsFailed, retry: retryApps } = useApps(showApp);
+  const appName = apps?.find((a) => a.code === values.app)?.display_value ?? '';
+
   const errors = useMemo(() => validateForm(values), [values]);
   const errorFor = (key: FieldKey) => (touched[key] || submitAttempted ? errors[key] : undefined);
 
   function set(key: FieldKey, value: string) {
     setValues((prev) => ({ ...prev, [key]: value }));
+    setSubmitError('');
+  }
+
+  function handleRequesterTypeChange(next: string) {
+    setValues((prev) => ({ ...prev, requesterType: next, app: needsApp(next) ? prev.app : '' }));
     setSubmitError('');
   }
 
@@ -95,7 +107,7 @@ export function RequestForm({ lookups, launchSource, initialFullName, onSuccess,
       document.getElementById(firstInvalid)?.focus();
       return;
     }
-    if (isRequestDetailsTooLong(values)) {
+    if (isRequestDetailsTooLong(values, appName)) {
       setSubmitError(t.msg.detailsTooLong);
       return;
     }
@@ -103,7 +115,7 @@ export function RequestForm({ lookups, launchSource, initialFullName, onSuccess,
     inFlight.current = true;
     setSubmitting(true);
     try {
-      const payload = buildPayload(values, launchSource, idempotencyKey.current);
+      const payload = buildPayload(values, launchSource, idempotencyKey.current, appName);
       const { request_ref } = await dprApi.createRequest(payload);
       onSuccess(request_ref);
     } catch (err) {
@@ -132,16 +144,44 @@ export function RequestForm({ lookups, launchSource, initialFullName, onSuccess,
             label={t.form.fullName}
             autoComplete="name"
           />
-          <TextField {...bind('identifier')} label={t.form.identifier} />
           <SelectField
             id="requesterType"
             label={t.form.requesterType}
             value={values.requesterType}
             options={lookups.requester_types}
-            onChange={(v) => set('requesterType', v)}
+            onChange={handleRequesterTypeChange}
             onBlur={blur('requesterType')}
             error={errorFor('requesterType')}
             required
+          />
+          {showApp && (
+            <>
+              <SelectField
+                id="app"
+                label={t.form.app}
+                value={values.app}
+                options={apps ?? []}
+                onChange={(v) => set('app', v)}
+                onBlur={blur('app')}
+                hint={!apps && !appsFailed ? t.msg.loadingApps : undefined}
+                error={errorFor('app')}
+                disabled={!apps}
+                required
+              />
+              {appsFailed && (
+                <div className="mb-4">
+                  <Alert variant="error">{t.msg.appsError}</Alert>
+                  <button type="button" className={btn.secondary} onClick={retryApps}>
+                    {t.cw.tryAgain}
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+          <TextField
+            {...bind('identifier')}
+            label={t.form.identifier}
+            hint={identifierHint(values.requesterType, values.app, appName)}
           />
           <SelectField
             id="right"

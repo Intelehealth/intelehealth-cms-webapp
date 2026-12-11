@@ -50,6 +50,7 @@ memory, so run one instance (or move sessions to Redis).
 | Endpoint | Calls | Notes |
 |---|---|---|
 | `GET /lookups` | `GET /cmp/lookups` | Cached 5 minutes |
+| `GET /apps` | CMS `POST /api/v1/admin/operator` (`login` with `CMS_OPERATOR_EMAIL` / `CMS_OPERATOR_PASSWORD`), then `POST /api/v1/admin/app` (`list_apps` for the login's `fiduciary_id`, `status` `ACTIVE`) | Returns `[{code: app_id, display_value: name}]`. Cached 5 minutes |
 | `POST /otp/send` | `POST /otp/send` | Starts a new cookie session |
 | `POST /otp/resend` | `POST /otp/resend` | Uses the session's `otp_request_id` |
 | `POST /otp/verify` | `POST /otp/verify` | Keeps `session_token` on the server |
@@ -68,6 +69,8 @@ shows the messages from the OTP guide's error table.
 - When Requester is not Self, `requester_details` and `requester_contact` are added as JSON
   keys (the CMP API has no fields for them). For text rights the text then goes under
   `"details"`, e.g. `{"details": "...", "requester_details": "...", "requester_contact": "..."}`.
+- When Type of Requester is Patient, `app_id` and `app_name` (the application the request
+  is made from) are added as JSON keys the same way.
 
 - Consent withdrawal (`right_code` `WITHDRAWAL_REQUEST`): compact JSON with `requester_type`,
   `identifier_type`, `dp_identifier`, `consents` (`consent_id`, `purpose_code`, `from`, `to`;

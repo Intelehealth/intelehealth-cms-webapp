@@ -7,7 +7,7 @@ import { t } from '../i18n';
 import { ConsentWithdrawalForm, type WithdrawalSummary } from './ConsentWithdrawalForm';
 import { RequestForm } from './RequestForm';
 
-type TabId = 'withdrawal' | 'otherRights';
+export type TabId = 'withdrawal' | 'otherRights';
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'withdrawal', label: t.tabs.withdrawal },
@@ -16,6 +16,7 @@ const TABS: { id: TabId; label: string }[] = [
 
 interface Props {
   launchSource: LaunchSource;
+  initialTab?: TabId;
   initialFullName?: string;
   verifiedEmail?: string;
   requestedIds: ReadonlySet<string>;
@@ -23,9 +24,9 @@ interface Props {
   onSessionExpired: (message: string) => void;
 }
 
-export function RequestTabs({ launchSource, initialFullName, verifiedEmail, requestedIds, onSuccess, onSessionExpired }: Props) {
+export function RequestTabs({ launchSource, initialTab = 'withdrawal', initialFullName, verifiedEmail, requestedIds, onSuccess, onSessionExpired }: Props) {
   const { lookups, usedFallback } = useLookups();
-  const [active, setActive] = useState<TabId>('withdrawal');
+  const [active, setActive] = useState<TabId>(initialTab);
   const tabRefs = useRef<Record<TabId, HTMLButtonElement | null>>({ withdrawal: null, otherRights: null });
 
   function onTabKeyDown(e: KeyboardEvent) {
