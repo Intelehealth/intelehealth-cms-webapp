@@ -56,11 +56,32 @@ memory, so run one instance (or move sessions to Redis).
 | `POST /otp/verify` | `POST /otp/verify` | Keeps `session_token` on the server |
 | `GET /otp/session` | `GET /otp/{id}` | Restores the login step after a refresh |
 | `DELETE /otp/session` | none | "Change email" |
+| `POST /session/portal` | CMS `POST /api/v1/client/principal` (`get_principal_identity`, with the token as `Authorization: Bearer`) | Body `{"token"}`: the login token of a principal logged in on the privacy dashboard. Answers `{"verified": true}` and starts a verified session, or `{"verified": false}`. See "Opening the form from the privacy dashboard". 20 calls per 10 min per IP |
 | `POST /consents` | CMS `POST /api/v1/client/consent/get_active_consent` (`X-API-Key` + `X-API-Secret` from `CMS_API_KEY` / `CMS_API_SECRET`) | Only when the link is confirmed (website, Self, own verified email); otherwise `{"linked": false}`. Each purpose in `data_point_consents` becomes one consent. 10 calls per 10 min per IP and session |
 | `POST /requests` | `POST /otp/session/validate`, then `POST /cmp/requests` | For `WEB`, `verified_email` comes from the validated token, never from the browser |
 
 Errors keep the OTP API's `error_code` (e.g. `OTP_INVALID` with `attempts_left`), so the UI
 shows the messages from the OTP guide's error table.
+
+## Opening the form from the privacy dashboard
+
+A principal who is logged in on the CMS privacy dashboard (`/rights/dashboard.html`) can open
+this form without a second OTP. The dashboard posts its login token to `POST /api/session/portal`
+and then opens the form. The DPR server asks the CMS whose token it is, and starts a verified
+session only when all of these hold:
+
+- the CMS accepts the token (signed, not expired, a principal's token);
+- the principal's id is an email address;
+- the dashboard login was made in `EMAIL_OTP` mode, that is, proven by an emailed code.
+
+In every other case it answers `{"verified": false}` and the page shows its usual login. The
+verified email is the principal's id, lower-cased; the name is left for the person to type. The
+token is passed to the CMS only: it is not logged and not kept in the session.
+
+`PORTAL_HANDOFF_ALLOW_DUMMY=true` also accepts a login made with the CMS's dummy OTP. Use it on
+test servers only: anyone who knows the dummy code can then open the form as any email address.
+The server prints a warning at start while it is on, and marks such handoffs `via_dummy=true` in
+the audit line.
 
 ## request_details format
 

@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
+import { allowDummyFromEnv } from './portal-handoff.js';
+import { createPortalSessionHandler } from './portal-session.js';
 
 const {
   PORT = '8080',
@@ -22,6 +24,8 @@ const {
   CMS_OPERATOR_EMAIL,
   CMS_OPERATOR_PASSWORD,
   BASE_PATH = '/dprfrm',
+  PORTAL_HANDOFF_ALLOW_DUMMY,
+  PORTAL_HANDOFFS_PER_10_MIN = '20',
 } = process.env;
 
 if (!CMP_API_KEY || !OTP_API_KEY) {
@@ -137,6 +141,7 @@ let appsCache = { data: null, expiresAt: 0 };
 const createdByKey = new Map();
 const submitsByIp = new Map();
 const consentLookups = new Map();
+const portalHandoffs = new Map();
 
 function overSubmitLimit(ip) {
   const now = Date.now();
@@ -154,12 +159,24 @@ function takeConsentLookupSlot(keys) {
   return true;
 }
 
+function takePortalHandoffSlot(ip) {
+  const now = Date.now();
+  const recent = (portalHandoffs.get(ip) ?? []).filter((t) => now - t < TEN_MIN_MS);
+  if (recent.length >= Number(PORTAL_HANDOFFS_PER_10_MIN)) {
+    portalHandoffs.set(ip, recent);
+    return false;
+  }
+  portalHandoffs.set(ip, [...recent, now]);
+  return true;
+}
+
 setInterval(() => {
   const now = Date.now();
   for (const [sid, s] of sessions) if (s.expiresAt < now) sessions.delete(sid);
   for (const [key, v] of createdByKey) if (v.expiresAt < now) createdByKey.delete(key);
   for (const [ip, times] of submitsByIp) if (!times.some((t) => now - t < HOUR_MS)) submitsByIp.delete(ip);
   for (const [key, times] of consentLookups) if (!times.some((t) => now - t < TEN_MIN_MS)) consentLookups.delete(key);
+  for (const [ip, times] of portalHandoffs) if (!times.some((t) => now - t < TEN_MIN_MS)) portalHandoffs.delete(ip);
 }, 5 * 60 * 1000).unref();
 
 const app = express();
@@ -426,6 +443,33 @@ app.post('/api/requests', async (req, res) => {
   createdByKey.set(idempotencyKey, { body, expiresAt: Date.now() + 24 * HOUR_MS });
   res.status(201).json(body);
 });
+
+// A principal already logged in on the privacy dashboard (/rights) is handed over
+// with their login token; see portal-session.js for the rule and the answers.
+const portalHandoffAllowDummy = allowDummyFromEnv(PORTAL_HANDOFF_ALLOW_DUMMY);
+if (portalHandoffAllowDummy) {
+  console.warn(
+    '[warn] PORTAL_HANDOFF_ALLOW_DUMMY is on: dummy dashboard logins skip the email OTP. Test servers only.',
+  );
+}
+app.post(
+  '/api/session/portal',
+  createPortalSessionHandler({
+    askCmp: (token) => cmsAdminApi('/api/v1/client/principal', { _func: 'get_principal_identity' }, token),
+    allowDummy: portalHandoffAllowDummy,
+    startSession,
+    endSession,
+    takeSlot: takePortalHandoffSlot,
+    clientIp,
+    hashId,
+    log: (event, fields) =>
+      console.log(
+        `[audit] ${event} ${Object.entries(fields)
+          .map(([key, value]) => `${key}=${value}`)
+          .join(' ')} at=${new Date().toISOString()}`,
+      ),
+  }),
+);
 
 app.use('/api', (_req, res) => res.status(404).json({ error_code: 'NOT_FOUND', detail: 'Not found' }));
 
