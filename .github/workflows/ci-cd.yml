@@ -3,10 +3,10 @@ name: CI/CD
 on:
   push:
     branches:
-      - main
+      - portal-handoff
   pull_request:
     branches:
-      - main
+      - portal-handoff
   workflow_dispatch:
     inputs:
       deploy:
