@@ -9,6 +9,8 @@ dist-ssr
 *.log
 *.local
 server/.env
+server/.env.*
+server/*.test.js
 README.md
 Dockerfile
 docker-compose.yml

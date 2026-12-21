@@ -28,7 +28,9 @@ ENV BASE_PATH=${BASE_PATH}
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
-COPY server/index.js ./server/index.js
+# The whole folder: index.js imports its sibling modules. Tests and server/.env
+# are kept out by .dockerignore.
+COPY server ./server
 COPY --from=builder /app/dist ./dist
 
 USER node
