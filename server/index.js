@@ -159,10 +159,13 @@ function takeConsentLookupSlot(keys) {
   return true;
 }
 
+// A setting that is not a positive number falls back to 20 rather than to no limit.
+const portalHandoffLimit = Number(PORTAL_HANDOFFS_PER_10_MIN) > 0 ? Number(PORTAL_HANDOFFS_PER_10_MIN) : 20;
+
 function takePortalHandoffSlot(ip) {
   const now = Date.now();
   const recent = (portalHandoffs.get(ip) ?? []).filter((t) => now - t < TEN_MIN_MS);
-  if (recent.length >= Number(PORTAL_HANDOFFS_PER_10_MIN)) {
+  if (recent.length >= portalHandoffLimit) {
     portalHandoffs.set(ip, recent);
     return false;
   }
@@ -457,6 +460,7 @@ app.post(
   createPortalSessionHandler({
     askCmp: (token) => cmsAdminApi('/api/v1/client/principal', { _func: 'get_principal_identity' }, token),
     allowDummy: portalHandoffAllowDummy,
+    getSession,
     startSession,
     endSession,
     takeSlot: takePortalHandoffSlot,

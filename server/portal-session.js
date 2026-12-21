@@ -12,10 +12,15 @@
 import { decideHandoff } from './portal-handoff.js';
 
 const MAX_TOKEN_LENGTH = 4096;
+// A JWT: three base64url parts joined by dots. Anything else never leaves this
+// server: a line break in it would end up in an error log through the
+// Authorization header, which is how a caller could write lines into the log.
+const TOKEN_RE = /^[A-Za-z0-9._-]+$/;
 
 export function createPortalSessionHandler({
   askCmp,
   allowDummy,
+  getSession,
   startSession,
   endSession,
   takeSlot,
@@ -36,7 +41,7 @@ export function createPortalSessionHandler({
 
     const raw = req.body?.token;
     const token = typeof raw === 'string' ? raw.trim() : '';
-    if (!token || token.length > MAX_TOKEN_LENGTH) return refuse(res);
+    if (!token || token.length > MAX_TOKEN_LENGTH || !TOKEN_RE.test(token)) return refuse(res);
 
     let answer;
     try {
@@ -47,8 +52,19 @@ export function createPortalSessionHandler({
     if (answer?.status !== 200) return refuse(res, `cmp_status_${answer?.status ?? 0}`);
 
     const decision = decideHandoff(answer.data, allowDummy);
-    // A refusal must not cost the person a session they verified by OTP.
-    if (!decision.verified) return refuse(res, 'rule');
+    if (!decision.verified) {
+      // A refusal must not cost a person the session they verified by OTP. But on a
+      // shared computer the session may be someone else's: when the CMP names a
+      // principal and the session here belongs to another email, end it, or the
+      // person just handed over would land in that other person's form.
+      const current = getSession(req)?.session;
+      const held = current?.verifiedEmail ?? current?.email;
+      const named = answer.data?.user_id;
+      if (held && typeof named === 'string' && named.trim().toLowerCase() !== String(held).toLowerCase()) {
+        endSession(req, res);
+      }
+      return refuse(res, 'rule');
+    }
 
     endSession(req, res);
     startSession(res, { verifiedEmail: decision.email, email: decision.email, fullName: '' });

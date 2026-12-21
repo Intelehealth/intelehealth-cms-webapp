@@ -12,6 +12,7 @@ function setup(over = {}) {
       );
     },
     allowDummy: over.allowDummy ?? false,
+    getSession: () => over.session,
     startSession: (_res, data) => calls.started.push(data),
     endSession: () => {
       calls.ended += 1;
@@ -45,8 +46,11 @@ test('a verified login starts a verified session and replaces any old one', asyn
   assert.deepEqual(t.calls.started, [{ verifiedEmail: 'asha@example.com', email: 'asha@example.com', fullName: '' }]);
 });
 
-test('a refused login leaves an existing session alone', async () => {
-  const t = setup({ cmp: { status: 200, data: { user_id: 'a@b.org', login_method: 'DUMMY_OTP' } } });
+test('a refused login leaves the same person\'s existing session alone', async () => {
+  const t = setup({
+    session: { session: { verifiedEmail: 'a@b.org' } },
+    cmp: { status: 200, data: { user_id: 'A@B.org', login_method: 'DUMMY_OTP' } },
+  });
   await t.run({ token: 'tok' });
   assert.deepEqual([t.res.code, t.res.body], [200, { verified: false }]);
   assert.equal(t.calls.ended, 0);
@@ -74,6 +78,37 @@ for (const body of [undefined, {}, { token: '' }, { token: '   ' }, { token: 42 
     await t.run(body);
     assert.deepEqual([t.res.code, t.res.body], [200, { verified: false }]);
     assert.deepEqual(t.calls.asked, []);
+  });
+}
+
+test('a refused login ends a session that belongs to someone else', async () => {
+  // Shared computer: A verified here earlier; B, logged in on the dashboard by a
+  // method that does not skip the OTP, must not land in A's session.
+  for (const existing of [{ verifiedEmail: 'a@b.org' }, { email: 'a@b.org', sessionToken: 't' }]) {
+    const t = setup({
+      session: { session: existing },
+      cmp: { status: 200, data: { user_id: '+919876543210', login_method: 'MOBILE_OTP' } },
+    });
+    await t.run({ token: 'tok' });
+    assert.deepEqual(t.res.body, { verified: false });
+    assert.equal(t.calls.ended, 1);
+    assert.deepEqual(t.calls.started, []);
+  }
+});
+
+test('when the CMP names nobody an existing session is kept', async () => {
+  const t = setup({ session: { session: { verifiedEmail: 'a@b.org' } }, cmp: { status: 401, data: null } });
+  await t.run({ token: 'tok' });
+  assert.equal(t.calls.ended, 0);
+});
+
+for (const token of ['x\n[audit] audit_portal_handoff verified=true', 'a\u0000b', 'a b', 'tök', 'a"b']) {
+  test(`token ${JSON.stringify(token).slice(0, 20)} is not shaped like a token and never leaves the server`, async () => {
+    const t = setup();
+    await t.run({ token });
+    assert.deepEqual(t.res.body, { verified: false });
+    assert.deepEqual(t.calls.asked, []);
+    assert.ok(!JSON.stringify(t.calls.logs).includes('audit_portal_handoff verified=true'));
   });
 }
 
@@ -119,6 +154,7 @@ test('an error while asking the CMP is not verified and does not escape', async 
       throw new Error('boom');
     },
     allowDummy: false,
+    getSession: () => undefined,
     startSession: () => calls.push('started'),
     endSession: () => calls.push('ended'),
     takeSlot: () => true,

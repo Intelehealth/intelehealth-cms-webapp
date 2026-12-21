@@ -30,7 +30,7 @@ for (const method of ['MOBILE_OTP', 'UNKNOWN', '', undefined, 'email_otp']) {
   });
 }
 
-for (const userId of ['+919876543210', 'OPENMRS-123', '', 'a@b', 'a b@c.org', 'x'.repeat(250) + '@e.org', 42, null]) {
+for (const userId of ['+919876543210', 'OPENMRS-123', '', 'a@b', 'a b@c.org', 'x'.repeat(250) + '@e.org', 42, null, 'as\u212Aa@example.com', 'ásha@example.com']) {
   test(`id ${JSON.stringify(userId).slice(0, 24)} is not an email and is refused`, () => {
     assert.deepEqual(decideHandoff(id({ user_id: userId }), true), { verified: false });
   });

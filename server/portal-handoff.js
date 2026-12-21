@@ -6,13 +6,16 @@
 // A DUMMY_OTP login proves nothing and is accepted only on a test server, with
 // PORTAL_HANDOFF_ALLOW_DUMMY=true.
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+// Printable ASCII only: lower-casing folds some look-alike letters (U+212A, the
+// Kelvin sign, becomes k), which would map one address onto another.
+const EMAIL_RE = /^[\x21-\x3F\x41-\x7E]+@[\x21-\x3F\x41-\x7E]+\.[\x21-\x3F\x41-\x7E]+$/;
 
 // Same limits as the OTP API: 254 characters overall, 64 before the @.
 function asEmail(value) {
   if (typeof value !== 'string') return null;
-  const email = value.trim().toLowerCase();
-  if (!email || email.length > 254 || !EMAIL_RE.test(email)) return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 254 || !EMAIL_RE.test(trimmed)) return null;
+  const email = trimmed.toLowerCase();
   if (email.slice(0, email.indexOf('@')).length > 64) return null;
   return email;
 }
